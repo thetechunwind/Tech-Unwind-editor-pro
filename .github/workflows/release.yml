@@ -50,8 +50,17 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p /tmp/ffmpeg_dl
-          curl -fsSL -L "${{ matrix.ffmpeg_url }}" -o /tmp/ffmpeg_dl/ffmpeg.zip
-          unzip -o /tmp/ffmpeg_dl/ffmpeg.zip -d /tmp/ffmpeg_dl/
+          curl -fsSL -L "${{ matrix.ffmpeg_url }}" -o /tmp/ffmpeg_dl/ffmpeg.zip || true
+          if [[ -f /tmp/ffmpeg_dl/ffmpeg.zip ]]; then
+            unzip -o /tmp/ffmpeg_dl/ffmpeg.zip -d /tmp/ffmpeg_dl/ || true
+          fi
+          if [[ ! -f /tmp/ffmpeg_dl/ffmpeg ]]; then
+            python3 -m pip install --quiet imageio-ffmpeg || true
+            FF_PY="$(python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())' 2>/dev/null || true)"
+            if [[ -n "$FF_PY" && -f "$FF_PY" ]]; then
+              cp "$FF_PY" /tmp/ffmpeg_dl/ffmpeg
+            fi
+          fi
           chmod +x /tmp/ffmpeg_dl/ffmpeg || true
           ls -lh /tmp/ffmpeg_dl/
 

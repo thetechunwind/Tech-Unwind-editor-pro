@@ -144,6 +144,25 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
             return Some(p);
         }
     }
+    // Also check imageio-ffmpeg inside local whisper_env if present
+    if let Ok(lib_entries) = std::fs::read_dir("whisper_env/lib") {
+        for py_dir in lib_entries.flatten() {
+            let bin_dir = py_dir.path().join("site-packages/imageio_ffmpeg/binaries");
+            if let Ok(bins) = std::fs::read_dir(&bin_dir) {
+                for b in bins.flatten() {
+                    let p = b.path();
+                    if p.is_file()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|s| s.starts_with("ffmpeg"))
+                            .unwrap_or(false)
+                    {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+    }
     if let Ok(out) = Command::new("which").arg("ffmpeg").output() {
         if out.status.success() {
             let s = String::from_utf8_lossy(&out.stdout).trim().to_string();

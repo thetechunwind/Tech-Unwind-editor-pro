@@ -37,7 +37,18 @@ for img in 7.avif 3.png 4.webp 2.jpg 5.jpg 8.webp 9.jpg 14.jpg 13.avif 15.jpeg 1
   fi
 done
 
-# Optional bundled FFmpeg binary
+# Optional bundled FFmpeg binary (explicit FFMPEG_BIN, local whisper_env imageio_ffmpeg, or PATH)
+if [[ -z "${FFMPEG_BIN:-}" ]]; then
+  for cand in "$ROOT_DIR"/whisper_env/lib/python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*; do
+    if [[ -f "$cand" ]]; then
+      FFMPEG_BIN="$cand"
+      break
+    fi
+  done
+fi
+if [[ -z "${FFMPEG_BIN:-}" ]] && command -v ffmpeg >/dev/null 2>&1; then
+  FFMPEG_BIN="$(command -v ffmpeg)"
+fi
 if [[ -n "${FFMPEG_BIN:-}" && -f "${FFMPEG_BIN}" ]]; then
   echo "==> Bundling FFmpeg from $FFMPEG_BIN"
   cp "$FFMPEG_BIN" "$APP_DIR/Contents/Resources/ffmpeg"
