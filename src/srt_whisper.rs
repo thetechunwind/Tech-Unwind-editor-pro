@@ -444,6 +444,7 @@ pub fn ensure_local_whisper_running() -> Result<(), String> {
         path_parts.push(cur_path);
     }
     cmd.env("PATH", path_parts.join(":"));
+    cmd.env("PYTHONUNBUFFERED", "1");
 
     if let Ok(log_file) = std::fs::File::create("/tmp/tech_unwind_whisper.log") {
         if let Ok(err_file) = log_file.try_clone() {
@@ -462,13 +463,13 @@ pub fn ensure_local_whisper_running() -> Result<(), String> {
         )
     })?;
 
-    for _ in 0..40 {
+    for _ in 0..120 {
         std::thread::sleep(std::time::Duration::from_millis(250));
         if check_local_whisper_status() {
             return Ok(());
         }
     }
-    Err("Started whisper_server.py, but port :8765 did not become ready in 10s. Check /tmp/tech_unwind_whisper.log.".into())
+    Err("Started whisper_server.py, but port :8765 did not become ready in 30s. Check /tmp/tech_unwind_whisper.log.".into())
 }
 
 fn url_encode(s: &str) -> String {
