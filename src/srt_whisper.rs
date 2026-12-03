@@ -381,6 +381,96 @@ pub fn check_local_whisper_status() -> bool {
     false
 }
 
+/// Find `whisper_server.py` in cwd, `.app/Contents/Resources`, ancestor dirs of the executable, or build dir.
+fn find_whisper_server_script() -> Option<std::path::PathBuf> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(macos_dir) = exe.parent() {
+            dirs.push(macos_dir.join("../Resources"));
+        }
+        let mut cur = exe.parent();
+        for _ in 0..6 {
+            if let Some(d) = cur {
+                dirs.push(d.to_path_buf());
+                cur = d.parent();
+            }
+        }
+    }
+    dirs.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+
+    for dir in dirs {
+        let p = dir.join("whisper_server.py");
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Ensure the local Whisper HTTP server on `127.0.0.1:8765` is running, launching it if needed.
+pub fn ensure_local_whisper_running() -> Result<(), String> {
+    if check_local_whisper_status() {
+        return Ok(());
+    }
+    let script = find_whisper_server_script().ok_or_else(|| {
+        "Local Whisper server (:8765) is offline and whisper_server.py was not found. Start it with Start_Whisper_Server.command or switch Engine to OpenAI API.".to_string()
+    })?;
+    let base_dir = script
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+
+    let venv_py = base_dir.join("whisper_env/bin/python3");
+    let py = if venv_py.exists() {
+        venv_py
+    } else {
+        std::path::PathBuf::from("python3")
+    };
+
+    let mut cmd = std::process::Command::new(&py);
+    cmd.arg(&script).current_dir(&base_dir);
+
+    // Ensure whisper_server.py & openai-whisper can find ffmpeg (including bundled Contents/Resources/ffmpeg).
+    let mut path_parts: Vec<String> = Vec::new();
+    if let Some(ff) = crate::media::find_ffmpeg() {
+        if let Some(ff_dir) = ff.parent() {
+            path_parts.push(ff_dir.to_string_lossy().to_string());
+        }
+    }
+    if let Ok(cur_path) = std::env::var("PATH") {
+        path_parts.push(cur_path);
+    }
+    cmd.env("PATH", path_parts.join(":"));
+
+    if let Ok(log_file) = std::fs::File::create("/tmp/tech_unwind_whisper.log") {
+        if let Ok(err_file) = log_file.try_clone() {
+            cmd.stdout(std::process::Stdio::from(log_file));
+            cmd.stderr(std::process::Stdio::from(err_file));
+        }
+    } else {
+        cmd.stdout(std::process::Stdio::null());
+        cmd.stderr(std::process::Stdio::null());
+    }
+
+    cmd.spawn().map_err(|e| {
+        format!(
+            "Failed to launch Local Whisper server ({}): {e}",
+            py.display()
+        )
+    })?;
+
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if check_local_whisper_status() {
+            return Ok(());
+        }
+    }
+    Err("Started whisper_server.py, but port :8765 did not become ready in 10s. Check /tmp/tech_unwind_whisper.log.".into())
+}
+
 fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

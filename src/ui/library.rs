@@ -7,8 +7,8 @@ use crate::export::ExportFormat;
 use crate::media::{load_audio_file, resolve_resource_path};
 use crate::model::{CanvasBg, ClipKind};
 use crate::srt_whisper::{
-    apply_chunks_to_timeline, is_srt_format, parse_srt, transcribe_local_whisper,
-    transcribe_openai_whisper, CaptionChunk,
+    apply_chunks_to_timeline, check_local_whisper_status, ensure_local_whisper_running,
+    is_srt_format, parse_srt, transcribe_local_whisper, transcribe_openai_whisper, CaptionChunk,
 };
 use crate::story_builder::{add_discover_sequence, build_story_on_timeline, load_nvidia_project_40, split_script_into_chunks};
 use crate::templates::TEMPLATE_SPECS;
@@ -165,6 +165,28 @@ pub fn ui(app: &mut EditorApp, ui: &mut egui::Ui) {
                     ui.label(egui::RichText::new("🎙 Whisper Auto-Captions").strong().color(theme::LIME).size(12.5));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ready = *app.whisper.server_ready.lock().unwrap();
+                        if !ready && app.whisper.engine == "local" && ui.small_button("▶ Start").clicked() {
+                            let flag = Arc::clone(&app.whisper.server_ready);
+                            let prog = Arc::clone(&app.whisper.progress_msg);
+                            *prog.lock().unwrap() = "Starting Local Whisper (:8765)…".into();
+                            std::thread::spawn(move || {
+                                match ensure_local_whisper_running() {
+                                    Ok(()) => {
+                                        if let Ok(mut g) = flag.lock() {
+                                            *g = true;
+                                        }
+                                        if let Ok(mut p) = prog.lock() {
+                                            *p = String::new();
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if let Ok(mut p) = prog.lock() {
+                                            *p = e;
+                                        }
+                                    }
+                                }
+                            });
+                        }
                         let pill_txt = if ready { "🟢 :8765 Ready" } else { "⚪ Offline" };
                         let pill_col = if ready { theme::LIME } else { theme::MUTED };
                         ui.label(egui::RichText::new(pill_txt).size(10.0).color(pill_col));
@@ -270,6 +292,13 @@ pub fn ui(app: &mut EditorApp, ui: &mut egui::Ui) {
                 if is_running {
                     let msg = app.whisper.progress_msg.lock().unwrap().clone();
                     ui.label(egui::RichText::new(msg).size(10.5).color(theme::LIME));
+                } else if let Some(ref err) = app.whisper.last_error {
+                    ui.label(egui::RichText::new(err).size(10.5).color(egui::Color32::from_rgb(248, 113, 113)));
+                } else {
+                    let msg = app.whisper.progress_msg.lock().unwrap().clone();
+                    if !msg.is_empty() {
+                        ui.label(egui::RichText::new(msg).size(10.5).color(egui::Color32::from_rgb(248, 113, 113)));
+                    }
                 }
             });
 
@@ -447,11 +476,13 @@ fn start_whisper_job(app: &mut EditorApp, script_only: bool) {
     let (audio, used_path) = match audio_data {
         Ok(ok) => ok,
         Err(e) => {
+            app.whisper.last_error = Some(e.clone());
             app.status_msg = e;
             return;
         }
     };
 
+    app.whisper.last_error = None;
     app.whisper.send_to_script_only = script_only;
     *app.whisper.running.lock().unwrap() = true;
     *app.whisper.progress_msg.lock().unwrap() = "Transcribing audio…".into();
@@ -461,12 +492,34 @@ fn start_whisper_job(app: &mut EditorApp, script_only: bool) {
     let api_key = app.whisper.api_key.clone();
     let prompt = app.whisper.prompt.clone();
     let running = Arc::clone(&app.whisper.running);
+    let progress = Arc::clone(&app.whisper.progress_msg);
+    let server_ready = Arc::clone(&app.whisper.server_ready);
     let pending = Arc::clone(&app.whisper.pending_result);
 
     std::thread::spawn(move || {
         let res = if engine == "api" {
             transcribe_openai_whisper(&audio, &api_key, &prompt)
         } else {
+            if !check_local_whisper_status() {
+                if let Ok(mut p) = progress.lock() {
+                    *p = "Starting Local Whisper (:8765)…".into();
+                }
+                if let Err(e) = ensure_local_whisper_running() {
+                    if let Ok(mut p) = pending.lock() {
+                        *p = Some(Err(e));
+                    }
+                    if let Ok(mut r) = running.lock() {
+                        *r = false;
+                    }
+                    return;
+                }
+            }
+            if let Ok(mut g) = server_ready.lock() {
+                *g = true;
+            }
+            if let Ok(mut p) = progress.lock() {
+                *p = "Transcribing audio with Local Whisper…".into();
+            }
             transcribe_local_whisper(&audio, &model, &prompt)
         };
         let mapped = res.map(|(chunks, script)| (chunks, script, used_path));

@@ -111,6 +111,7 @@ pub struct WhisperUiState {
     pub audio_path: Option<PathBuf>,
     pub running: Arc<Mutex<bool>>,
     pub progress_msg: Arc<Mutex<String>>,
+    pub last_error: Option<String>,
     pub pending_result: Arc<Mutex<Option<Result<(Vec<CaptionChunk>, String, Option<PathBuf>), String>>>>,
     pub send_to_script_only: bool,
 }
@@ -127,6 +128,7 @@ impl Default for WhisperUiState {
             audio_path: None,
             running: Arc::new(Mutex::new(false)),
             progress_msg: Arc::new(Mutex::new(String::new())),
+            last_error: None,
             pending_result: Arc::new(Mutex::new(None)),
             send_to_script_only: false,
         }
@@ -806,8 +808,12 @@ impl eframe::App for EditorApp {
             .ok()
             .and_then(|mut g| g.take());
         if let Some(res) = pending {
+            if let Ok(mut p) = self.whisper.progress_msg.lock() {
+                p.clear();
+            }
             match res {
                 Ok((chunks, script, audio_path)) => {
+                    self.whisper.last_error = None;
                     if self.whisper.send_to_script_only {
                         self.sb.script = script;
                         self.status_msg = format!(
@@ -841,6 +847,7 @@ impl eframe::App for EditorApp {
                     }
                 }
                 Err(err) => {
+                    self.whisper.last_error = Some(err.clone());
                     self.status_msg = format!("Whisper error: {err}");
                 }
             }
