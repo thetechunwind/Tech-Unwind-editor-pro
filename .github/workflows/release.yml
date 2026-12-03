@@ -1,0 +1,78 @@
+name: Build macOS App & Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch_name }})
+    runs-on: macos-15
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch_name: Apple-Silicon-arm64
+            ffmpeg_url: https://www.osxexperts.net/ffmpeg7arm.zip
+          - target: x86_64-apple-darwin
+            arch_name: Intel-x86_64
+            ffmpeg_url: https://evermeet.cx/ffmpeg/getrelease/zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+
+      - name: Run unit tests
+        run: cargo test --locked || cargo test
+
+      - name: Download static FFmpeg for bundling
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/ffmpeg_dl
+          curl -fsSL -L "${{ matrix.ffmpeg_url }}" -o /tmp/ffmpeg_dl/ffmpeg.zip
+          unzip -o /tmp/ffmpeg_dl/ffmpeg.zip -d /tmp/ffmpeg_dl/
+          chmod +x /tmp/ffmpeg_dl/ffmpeg || true
+          ls -lh /tmp/ffmpeg_dl/
+
+      - name: Build .app bundle and .dmg
+        run: |
+          chmod +x packaging/macos/build_app.sh packaging/macos/create_dmg.sh
+          if [[ -f /tmp/ffmpeg_dl/ffmpeg ]]; then
+            FFMPEG_BIN=/tmp/ffmpeg_dl/ffmpeg ./packaging/macos/build_app.sh "${{ matrix.target }}"
+          else
+            ./packaging/macos/build_app.sh "${{ matrix.target }}"
+          fi
+          ./packaging/macos/create_dmg.sh "TechUnwindEditor-${{ matrix.arch_name }}.dmg"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TechUnwindEditor-${{ matrix.arch_name }}
+          path: dist/TechUnwindEditor-${{ matrix.arch_name }}.dmg
+
+      - name: Attach DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/TechUnwindEditor-${{ matrix.arch_name }}.dmg

@@ -1,0 +1,32 @@
+[package]
+name = "tech_unwind_editor"
+version = "1.0.0"
+edition = "2021"
+description = "Tech Unwind Editor — Native Pure-Rust Video & Motion Graphics Editor for macOS"
+authors = ["Tech Unwind"]
+
+[[bin]]
+name = "tech-unwind-editor"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+tiny-skia = "0.11"
+cosmic-text = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+symphonia = { version = "0.5", features = ["all"] }
+hound = "3.5"
+cpal = "0.15"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+rfd = "0.15"
+ureq = { version = "2.12", features = ["json"] }
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

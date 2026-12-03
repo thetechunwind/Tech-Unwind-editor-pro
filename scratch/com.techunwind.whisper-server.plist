@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.techunwind.whisper-server</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/victorajakaye/Desktop/untitled folder 5/whisper_env/bin/python3</string>
+        <string>/Users/victorajakaye/Desktop/untitled folder 5/whisper_server.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/victorajakaye/Desktop/untitled folder 5</string>
+
+    <!-- Start immediately on load and keep alive if it crashes -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Log output -->
+    <key>StandardOutPath</key>
+    <string>/tmp/whisper_server.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/whisper_server.log</string>
+
+    <!-- Don't thrash if it fails repeatedly -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+</dict>
+</plist>
+

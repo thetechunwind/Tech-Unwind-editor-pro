@@ -1,0 +1,21 @@
+# Rust build & packaging artifacts
+/target/
+/dist/
+**/*.rs.bk
+
+# Python virtualenv & local cache
+/whisper_env/
+__pycache__/
+*.pyc
+*.log
+
+# Large scratch / intermediate media
+/scratch/chroma_test/
+/scratch/detailed_frames/
+/scratch/ref_frames/
+/images/11.mp4
+/images/18.mp4
+/crumbled_paper_ref.mp4
+
+# macOS Finder metadata
+.DS_Store
